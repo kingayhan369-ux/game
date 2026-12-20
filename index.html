@@ -29,8 +29,9 @@ b.n{color:var(--c)}
 #panel{position:absolute;z-index:5;left:8px;right:8px;bottom:8px;padding:10px 12px;border-radius:14px;background:#0b0d26cc;border:1px solid #fff2;backdrop-filter:blur(8px);display:flex;flex-direction:column;gap:8px;font-size:.85rem}
 .row{display:flex;align-items:center;gap:8px}
 #meter{position:relative;flex:1;height:14px;border-radius:8px;background:#ffffff18;overflow:hidden}
+#panel .on{background:var(--p);border-color:var(--p)}
 #fill{height:100%;width:0;background:linear-gradient(90deg,var(--c),var(--p),var(--k));border-radius:8px}
-#tick{position:absolute;top:0;bottom:0;right:30%;width:2px;background:#fff}  /* آستانه ۳۰٪ (راست‌به‌چپ) */
+#tick{position:absolute;top:0;bottom:0;right:15%;width:2px;background:#fff}  /* آستانه ۳۰٪ (راست‌به‌چپ) */
 input[type=range]{flex:1;accent-color:var(--p);direction:ltr}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -46,6 +47,7 @@ input[type=range]{flex:1;accent-color:var(--p);direction:ltr}
   <div id="ov" class="show"></div>
   <div id="panel">
     <div class="row"><span>ولوم صدا</span><div id="meter"><div id="fill"></div><div id="tick"></div></div></div>
+    <div class="row"><span>سختی:</span><button class="btn sm dif" data-m="easy">آسان</button><button class="btn sm dif" data-m="medium">متوسط</button><button class="btn sm dif" data-m="hard">سخت</button></div>
     <div class="row"><span>حساسیت: <b class="n" id="sv">۵</b></span><input id="sens" type="range" min="1" max="10" value="5" aria-label="حساسیت"><button class="btn sm" id="recal">کالیبراسیون</button></div>
   </div>
 </div>
@@ -54,9 +56,9 @@ input[type=range]{flex:1;accent-color:var(--p);direction:ltr}
 "use strict";
 /* ================= ثابت‌ها ================= */
 const W=360,H=640,GROUND=H-70,BX=90,BR=14;
-const GRAV=900,LIFT=2300,VUP=-360,VDOWN=480;     // فیزیک: گرانش، حداکثر شتاب صدا، محدودیت سرعت
-const THR=.30;                                    // آستانه: زیر ۳۰٪ بیشینه صدا هیچ اثری ندارد
-const PW=60,SPACING=230;
+const GRAV=900;                                   // فقط برای افتادن پرنده بعد از باخت
+const THR=.15;                                    // آستانه: زیر ۳۰٪ بیشینه صدا هیچ اثری ندارد
+const PW=60;
 const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
 const $=id=>document.getElementById(id);
 const fa=n=>Number(n).toLocaleString("fa-IR");
@@ -128,9 +130,20 @@ function updateVoice(){
 /* ================= وضعیت بازی ================= */
 let state="start",bird,pipes,score,dist,bgx,gx,shake=0,last=0,raf=0,flapT=0,overAt=0,calib=null,overTimer=0;
 const stars=Array.from({length:50},()=>({x:Math.random()*W,y:Math.random()*GROUND,r:Math.random()*1.5+.4,v:Math.random()*.5+.2}));
-const speed=()=>Math.min(200,100+score*3);
-const gapSize=()=>Math.max(150,195-score*2);
-function reset(){bird={y:H/2,v:0,rot:0};pipes=[];score=0;dist=SPACING-110;bgx=0;gx=0;lf=0;shake=0}
+// تنظیمات سختی: دهانه (g)، سرعت (s)، فاصله ستون‌ها (sp)، سرعت سقوط/صعود (fall/rise)، بخشش برخورد (m)
+const DIFS={
+  easy:{g0:240,g1:190,s0:75,s1:130,sp:260,fall:140,rise:-240,m:4},
+  medium:{g0:200,g1:160,s0:95,s1:170,sp:240,fall:170,rise:-260,m:2},
+  hard:{g0:170,g1:140,s0:115,s1:200,sp:230,fall:200,rise:-290,m:0}};
+let mode="easy";try{const m=localStorage.getItem("vflappy_mode");if(DIFS[m])mode=m}catch(e){}
+let D=DIFS[mode],readyT=0,prevG=H/2;
+const speed=()=>Math.min(D.s1,D.s0+score*3);
+const gapSize=()=>Math.max(D.g1,D.g0-score*2);
+function setMode(m){mode=m;D=DIFS[m];try{localStorage.setItem("vflappy_mode",m)}catch(e){}
+  document.querySelectorAll(".dif").forEach(b=>b.classList.toggle("on",b.dataset.m==m));
+  if(micOk&&(state=="play"||state=="pause"||state=="ready"||state=="over"))startRun()}
+document.querySelectorAll(".dif").forEach(b=>{b.onclick=()=>setMode(b.dataset.m);b.classList.toggle("on",b.dataset.m==mode)});
+function reset(){bird={y:H/2,v:0,rot:0};pipes=[];score=0;dist=D.sp-150;bgx=0;gx=0;lf=0;shake=0;prevG=H/2-30}
 
 /* ================= صفحه‌ها (Overlay) ================= */
 const ov=$("ov");
@@ -196,7 +209,7 @@ function finishCalib(){
 /* ================= شروع، مکث، پایان ================= */
 function startRun(){
   if(!micOk)return showStart();
-  clearTimeout(overTimer);reset();hide();state="play";$("pause").textContent="⏸";
+  clearTimeout(overTimer);reset();hide();state="ready";readyT=3;$("pause").textContent="⏸";
 }
 function pause(){if(state=="play"){state="pause";$("pause").textContent="▶"}else if(state=="pause"){state="play";$("pause").textContent="⏸"}}
 function gameOver(){
@@ -219,16 +232,23 @@ addEventListener("keydown",e=>{if(e.code=="KeyP"||e.code=="Escape")pause()});
 /* ================= به‌روزرسانی ================= */
 function update(dt){
   const sp=speed();bgx+=sp*dt*.3;gx=(gx+sp*dt)%24;
-  // نیروی صدا: زیر آستانه صفر، بالاتر از آن به‌تدریج بیشتر
-  const target=lvl>THR?(lvl-THR)/(1-THR):0;
-  lf+=(target-lf)*Math.min(1,dt*12);                       // نرم‌سازی تا حرکت طبیعی شود
-  bird.v=clamp(bird.v+(GRAV-lf*LIFT)*dt,VUP,VDOWN);
+  // ۱) سطح صدا بعد از دروازه نویز (۰ تا ۱)
+  const raw=lvl>THR?(lvl-THR)/(1-THR):0;
+  // ۲) نرم‌سازی: بالا رفتن آرام‌تر از افت؛ صدای ناگهانی مرغ را پرت نمی‌کند
+  lf+=(raw-lf)*Math.min(1,dt*(raw>lf?5:7));
+  // ۳) سطح صدا ← سرعت هدف: سکوت = سقوط آرام، صدای متوسط = شناور، صدای بلند = صعود ملایم
+  const tv=D.fall+(D.rise-D.fall)*lf;
+  bird.v+=clamp((tv-bird.v)*Math.min(1,dt*7),-800*dt,800*dt);   // محدودیت شتاب
   bird.y+=bird.v*dt;
-  if(bird.y<BR){bird.y=BR;if(bird.v<0)bird.v=0}            // سقف: برخورد کشنده نیست
-  bird.rot=clamp(bird.v/600,-.5,1.1);
-  flapT-=dt;if(lf>.12&&flapT<=0){sFlap(lf);flapT=.2}       // صدای بال‌زدن (محدود برای جلوگیری از شلوغی)
+  if(bird.y<BR){bird.y=BR;if(bird.v<0)bird.v=0}                  // سقف کشنده نیست
+  bird.rot=clamp(bird.v/500,-.4,.8);
+  flapT-=dt;if(lf>.12&&flapT<=0){sFlap(lf);flapT=.25}
   dist+=sp*dt;
-  if(dist>=SPACING){dist=0;const g=gapSize();pipes.push({x:W+PW,g:70+g/2+Math.random()*(GROUND-140-g),h:g,ok:false})}
+  if(dist>=D.sp){            // ستون بعدی حداکثر ۱۴۰ پیکسل از قبلی بالا/پایین‌تر می‌شود تا همیشه قابل رسیدن باشد
+    dist=0;const g=gapSize();
+    prevG=clamp(prevG+(Math.random()*2-1)*140,70+g/2,GROUND-70-g/2);
+    pipes.push({x:W+PW,g:prevG,h:g,ok:false});
+  }
   for(const p of pipes){
     p.x-=sp*dt;
     if(!p.ok&&p.x+PW/2<BX-BR){p.ok=true;score++;sPoint()}
@@ -237,7 +257,7 @@ function update(dt){
   pipes=pipes.filter(p=>p.x>-PW);
   if(bird.y+BR>=GROUND)gameOver();
 }
-function hit(rx,ry,rw,rh){const cx=clamp(BX,rx,rx+rw),cy=clamp(bird.y,ry,ry+rh);return (BX-cx)**2+(bird.y-cy)**2<(BR-2)**2}
+function hit(rx,ry,rw,rh){const cx=clamp(BX,rx,rx+rw),cy=clamp(bird.y,ry,ry+rh);return (BX-cx)**2+(bird.y-cy)**2<(BR-D.m)**2}
 
 /* ================= رسم ================= */
 function draw(t){
@@ -273,6 +293,13 @@ function draw(t){
     c.shadowColor="#00f0ff";c.shadowBlur=20;c.fillText(fa(score),W/2,90);c.shadowBlur=0;
     c.font="700 14px Vazirmatn,sans-serif";c.fillStyle="#cfd3ff";c.fillText("رکورد: "+fa(Math.max(best,score)),W/2,116);
   }
+  if(state=="ready"){
+    c.textAlign="center";c.fillStyle="#fff";c.shadowColor="#ff2d95";c.shadowBlur=22;
+    c.font="900 80px Vazirmatn,sans-serif";c.fillText(fa(Math.max(1,Math.ceil(readyT))),W/2,H/2-80);c.shadowBlur=0;
+    c.font="700 15px Vazirmatn,sans-serif";c.fillStyle="#cfd3ff";
+    c.fillText("آماده شو! با صدای آرام و پیوسته «آآآ» مرغ را بالا ببر",W/2,H/2+90);
+    c.fillText("صدای متوسط = شناور، بلندتر = بالا، سکوت = پایین",W/2,H/2+114);
+  }
   if(state=="pause"){
     c.fillStyle="#000a";c.fillRect(0,0,W,H);c.fillStyle="#fff";c.textAlign="center";
     c.font="900 26px Vazirmatn,sans-serif";c.fillText("مکث",W/2,H/2-10);
@@ -289,6 +316,7 @@ function frame(t){
   updateVoice();
   if(state=="calib")calibStep(dt);
   else if(state=="play")update(dt);
+  else if(state=="ready"){readyT-=dt;bird.y=H/2+Math.sin(t/250)*6;bird.v=0;if(readyT<=0)state="play"}
   else if(state=="over"){shake=Math.max(0,shake-dt);if(bird.y+BR<GROUND){bird.v+=GRAV*dt;bird.y=Math.min(GROUND-BR,bird.y+bird.v*dt)}}
   else if(state!="pause")lf*=.9;
   draw(t);
